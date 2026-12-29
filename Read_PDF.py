@@ -2,6 +2,7 @@ from pathlib import Path
 import configparser
 import sys
 import pdfplumber
+import shutil
 
 # read configuration from config.ini
 carpeta_script = Path(__file__).parent
@@ -42,6 +43,11 @@ for carpeta in carpetas:
         print(f"Error al crear la carpeta {carpeta}: {e}")
         sys.exit(1)
     
+
+encontrados = 0
+no_encontrados = 0
+errores = 0
+
 # Prompt the user for the model to search for in the PDF files
 modelo = input("Ingrese el modelo del articulo a cotizar (por ejemplo, 'ABC123'): ").strip()
 if not modelo:
@@ -50,6 +56,7 @@ if not modelo:
             
 # Process each PDF file in the input folder
 for archivo in carpeta_entrada.glob("*.pdf"):
+    destino = None
     try:
         with pdfplumber.open(archivo) as pdf:
             print(f"Procesando archivo: {archivo.name}")
@@ -65,9 +72,28 @@ for archivo in carpeta_entrada.glob("*.pdf"):
             if encontrado:
                 print(f"El modelo '{modelo}' fue encontrado en el archivo {archivo.name}.")
                 print(f"Texto extraído del archivo {archivo.name}:\n{texto}\n")
+                destino = carpeta_procesados
+                encontrados += 1
             else:
                 print(f"El modelo '{modelo}' NO fue encontrado en el archivo {archivo.name}.")
-            
+                no_encontrados += 1
     except Exception as e:
         print(f"Error al procesar el archivo {archivo.name}: {e}")
-        continue
+        destino = carpeta_revisar
+        errores += 1
+    if destino is not None:
+        try:
+            shutil.move(str(archivo), str(destino / archivo.name))
+            print(f"Archivo {archivo.name} movido a: {destino}")
+        except Exception as e:
+            print(f"No se pudo mover {archivo.name} a {destino}: {e}")
+total = encontrados + no_encontrados + errores
+if total == 0:
+    print("No se encontraron archivos PDF en la carpeta de entrada.")
+# Print the summary of the process
+print(f"\n=========== RESUMEN DEL PROCESO ===========")
+print(f"Modelo buscado: {modelo}")
+print(f"PDFs revisados: {total}")
+print(f"✓ Archivos encontrados (movidos a procesados): {encontrados}")
+print(f"✗ Archivos sin el modelo (siguen en la carpeta de entrada): {no_encontrados}")
+print(f"◬ Archivos con errores (movidos a revisar): {errores}")
