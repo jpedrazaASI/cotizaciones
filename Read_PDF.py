@@ -3,6 +3,7 @@ import configparser
 import sys
 import pdfplumber
 import shutil
+import datetime
 
 # read configuration from config.ini
 carpeta_script = Path(__file__).parent
@@ -82,14 +83,21 @@ for archivo in carpeta_entrada.glob("*.pdf"):
         destino = carpeta_revisar
         errores += 1
     if destino is not None:
+        ruta_destino = destino / archivo.name
+        if ruta_destino.exists():
+            marca = datetime.now().strftime("%Y%m%d_%H%M%S")
+            ruta_destino = destino / f"{archivo.stem}_{marca}{archivo.suffix}"
+            print(f"El archivo {archivo.name} ya existe en el destino; se guardara como {ruta_destino.name} para evitar sobrescribir.")
         try:
-            shutil.move(str(archivo), str(destino / archivo.name))
+            shutil.move(str(archivo), str(ruta_destino))
             print(f"Archivo {archivo.name} movido a: {destino}")
         except Exception as e:
             print(f"No se pudo mover {archivo.name} a {destino}: {e}")
 total = encontrados + no_encontrados + errores
 if total == 0:
     print("No se encontraron archivos PDF en la carpeta de entrada.")
+    sys.exit(0)
+    
 # Print the summary of the process
 print(f"\n=========== RESUMEN DEL PROCESO ===========")
 print(f"Modelo buscado: {modelo}")
