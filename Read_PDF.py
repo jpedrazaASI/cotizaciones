@@ -3,7 +3,46 @@ import configparser
 import sys
 import pdfplumber
 import shutil
-import datetime
+from datetime import datetime
+import re 
+
+# Function to extract monetary amounts from a line of text
+def extraer_montos(linea):
+    patron = r"\$\s*([\d,\s]*\d\.\d{2})"
+    textos = re.findall(patron, linea)
+    montos = []
+    for t in textos:
+        monto = float(t.replace(",", "").replace(" ", ""))
+        montos.append(monto)
+    return montos
+
+# Function to extract total amount from a line of text (if needed)
+def extraer_total(texto):
+    linea_total = None
+    for linea in texto.splitlines():
+        if "TOTAL" in linea.upper() and "SUB" not in linea.upper():
+            linea_total = linea
+    if linea_total is None:
+        return None
+    montos = extraer_montos(linea_total)
+    if montos:
+        return montos[-1]
+    return None
+# Extract the provider's domain from the text, excluding own domains
+def extraer_proveedor(texto, dominios_propios):
+    correos = re.findall(r'[\w\.-]+@[\w\.-]+\.\w+', texto)
+    for correo in correos:
+        proveedor = extraer_dominio(correo)
+        if proveedor not in dominios_propios and proveedor is not None:
+            return proveedor
+    return None
+
+# Function to extract the domain from an email address
+def extraer_dominio(email):
+    if "@" in email:
+        return email.split("@")[1].lower()
+    return None
+
 
 # read configuration from config.ini
 carpeta_script = Path(__file__).parent
@@ -23,6 +62,11 @@ carpeta_procesados = Path(config["rutas"]["procesados"])
 carpeta_revisar = Path(config["rutas"]["revisar"])
 salida_excel = Path(config["rutas"]["salida_excel"])
 tolerancia = float(config["general"]["tolerancia_validacion"])
+dominios = config["dominios"]["dominios_propios"]
+
+dominios_propios = []
+for d in dominios.split(","):
+    dominios_propios.append(d.strip().lower())
 
 # Validate that the input folder exists, if not, create it and exit the script
 if not carpeta_entrada.exists():
@@ -64,17 +108,30 @@ for archivo in carpeta_entrada.glob("*.pdf"):
             #texto = pdf.pages[0].extract_text()
             texto = ""
             for pagina in pdf.pages:
-                texto += pagina.extract_text() or ""
-            encontrado = False
-            for palabra in texto.split():
-                if palabra == modelo:
-                    encontrado = True
+                texto += (pagina.extract_text() or "")+"\n"
+            linea_modelo = None
+            for linea in texto.splitlines():
+                if modelo in linea.split():
+                    linea_modelo = linea
                     break
-            if encontrado:
+            if linea_modelo is not None:
                 print(f"El modelo '{modelo}' fue encontrado en el archivo {archivo.name}.")
-                print(f"Texto extraído del archivo {archivo.name}:\n{texto}\n")
+                print(f"Línea del modelo: {linea_modelo}")
+                #print(f"Texto extraído del archivo {archivo.name}:\n{texto}\n") # (Descomentar para depuración) muestra el texto completo extraído del PDF
                 destino = carpeta_procesados
                 encontrados += 1
+                montos = extraer_montos(linea_modelo)
+                total_iva = extraer_total(texto)
+                proveedor = extraer_proveedor(texto, dominios_propios)
+                if proveedor:
+                    print(f"Proveedor encontrado: {proveedor}")
+                else:
+                    print("No se encontró un proveedor válido en el texto del PDF.")
+                print(f"Total con IVA: {total_iva}")
+                if montos:
+                    print(f"Montos encontrados en la línea: {montos}")
+                else:
+                    print("No se encontraron montos en la línea del modelo.")
             else:
                 print(f"El modelo '{modelo}' NO fue encontrado en el archivo {archivo.name}.")
                 no_encontrados += 1
